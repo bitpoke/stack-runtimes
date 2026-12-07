@@ -22,8 +22,9 @@ env:
   DEFAULT_PHP_SERIES: "8.3"
 
 jobs:
-  php:
-    name: php-runtime-${{ matrix.php }}
+  # php-runtime -> wordpress-runtime:bedrock (+ bedrock-build) for each PHP series
+  base:
+    name: base-php-${{ matrix.php }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -33,21 +34,35 @@ jobs:
       - uses: actions/checkout@v4
 
       # tags and the default branch publish unsuffixed tags, any other branch gets a -<branch> suffix
-      - name: Compute tag suffix
+      - name: Compute tag suffix and Dockerfile suffix
         run: |
           ref="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
           suffix=""
           if [ "$GITHUB_REF_TYPE" != "tag" ] && [ "$ref" != "${{ github.event.repository.default_branch }}" ]; then
             suffix="$(echo "$ref" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9._-]/-/g')"
           fi
-          echo "TAG_SUFFIX=${suffix}" >> "$GITHUB_ENV"
+          file_suffix=""
+          if [ "${{ matrix.php }}" != "$DEFAULT_PHP_SERIES" ]; then
+            file_suffix="-php-${{ matrix.php }}"
+          fi
+          {
+            echo "TAG_SUFFIX=${suffix}"
+            echo "FILE_SUFFIX=${file_suffix}"
+          } >> "$GITHUB_ENV"
 
       - name: Compute tags
         id: tags
         run: |
+          to_raw() { sed 's/^/type=raw,value=/'; }
           {
-            echo "tags<<EOF"
-            hack/ci-tags php "${{ matrix.php }}" | sed 's/^/type=raw,value=/'
+            echo "php<<EOF"
+            hack/ci-tags php "${{ matrix.php }}" | to_raw
+            echo "EOF"
+            echo "bedrock<<EOF"
+            hack/ci-tags bedrock "${{ matrix.php }}" | to_raw
+            echo "EOF"
+            echo "bedrock-build<<EOF"
+            hack/ci-tags bedrock-build "${{ matrix.php }}" | to_raw
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
@@ -63,13 +78,28 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: docker/metadata-action@v5
-        id: meta
+        id: meta-php
         with:
           images: ${{ env.IMAGE_PREFIX }}/php-runtime
           flavor: latest=false
-          tags: ${{ steps.tags.outputs.tags }}
+          tags: ${{ steps.tags.outputs.php }}
 
-      - name: Build
+      - uses: docker/metadata-action@v5
+        id: meta-bedrock
+        with:
+          images: ${{ env.IMAGE_PREFIX }}/wordpress-runtime
+          flavor: latest=false
+          tags: ${{ steps.tags.outputs.bedrock }}
+
+      - uses: docker/metadata-action@v5
+        id: meta-bedrock-build
+        with:
+          images: ${{ env.IMAGE_PREFIX }}/wordpress-runtime
+          flavor: latest=false
+          tags: ${{ steps.tags.outputs.bedrock-build }}
+
+      # php-runtime
+      - name: Build php-runtime
         uses: docker/build-push-action@v6
         with:
           context: php
@@ -77,42 +107,109 @@ jobs:
           pull: true
           load: true
           tags: local/php-runtime:${{ matrix.php }}
-          labels: ${{ steps.meta.outputs.labels }}
+          labels: ${{ steps.meta-php.outputs.labels }}
 
-      - name: Test
+      - name: Test php-runtime
         run: >
           hack/container-structure-test test
           --config php/test/container-structure-test.yaml
           --image local/php-runtime:${{ matrix.php }}
 
-      - name: Publish
-        uses: docker/build-push-action@v6
+      - name: Publish php-runtime
         if: env.PUSH == 'true'
+        uses: docker/build-push-action@v6
         with:
           context: php
           file: php/Dockerfile-${{ matrix.php }}
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          tags: ${{ steps.meta-php.outputs.tags }}
+          labels: ${{ steps.meta-php.outputs.labels }}
 
-      - name: Export image for dependent jobs
-        run: docker save --output php-runtime.tar local/php-runtime:${{ matrix.php }}
+      # bedrock, on top of the php-runtime built above
+      - name: Build bedrock
+        uses: docker/build-push-action@v6
+        with:
+          context: wordpress
+          file: wordpress/Dockerfile-bedrock${{ env.FILE_SUFFIX }}
+          load: true
+          build-args: PHP_BASE_IMAGE=local/php-runtime:${{ matrix.php }}
+          tags: local/wordpress-runtime:bedrock
+          labels: ${{ steps.meta-bedrock.outputs.labels }}
+
+      - name: Build bedrock-build
+        uses: docker/build-push-action@v6
+        with:
+          context: wordpress
+          file: wordpress/Dockerfile-bedrock-build${{ env.FILE_SUFFIX }}
+          load: true
+          build-args: BASE_IMAGE=local/wordpress-runtime:bedrock
+          tags: local/wordpress-runtime:bedrock-build
+          labels: ${{ steps.meta-bedrock-build.outputs.labels }}
+
+      - name: Build bedrock test image
+        uses: docker/build-push-action@v6
+        with:
+          context: wordpress/test/bedrock
+          file: wordpress/test/bedrock/Dockerfile
+          load: true
+          build-args: |
+            BUILDER_IMAGE=local/wordpress-runtime:bedrock-build
+            RUNTIME_IMAGE=local/wordpress-runtime:bedrock
+          tags: local/wordpress-runtime:test
+
+      - name: Test bedrock (container structure)
+        run: >
+          hack/container-structure-test test
+          --config wordpress/test/container-structure-test.yaml
+          --image local/wordpress-runtime:test
+
+      - name: Test bedrock (end-to-end)
+        env:
+          TEST_IMAGE: local/wordpress-runtime:test
+        run: hack/bats/bin/bats wordpress/test/e2e.bats
+
+      - name: Publish bedrock
+        if: env.PUSH == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: wordpress
+          file: wordpress/Dockerfile-bedrock${{ env.FILE_SUFFIX }}
+          push: true
+          build-args: PHP_BASE_IMAGE=local/php-runtime:${{ matrix.php }}
+          tags: ${{ steps.meta-bedrock.outputs.tags }}
+          labels: ${{ steps.meta-bedrock.outputs.labels }}
+
+      - name: Publish bedrock-build
+        if: env.PUSH == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: wordpress
+          file: wordpress/Dockerfile-bedrock-build${{ env.FILE_SUFFIX }}
+          push: true
+          build-args: BASE_IMAGE=local/wordpress-runtime:bedrock
+          tags: ${{ steps.meta-bedrock-build.outputs.tags }}
+          labels: ${{ steps.meta-bedrock-build.outputs.labels }}
+
+      # hand the bedrock image over to the wordpress jobs (works for PRs too, where nothing is pushed)
+      - name: Export bedrock image
+        run: docker save --output bedrock.tar local/wordpress-runtime:bedrock
 
       - uses: actions/upload-artifact@v4
         with:
-          name: php-runtime-${{ matrix.php }}
-          path: php-runtime.tar
+          name: bedrock-php-${{ matrix.php }}
+          path: bedrock.tar
           retention-days: 1
 
+  # wordpress-runtime:<version> on top of the bedrock image of the same PHP series
   wordpress:
-    name: wordpress-runtime-${{ matrix.variant }}-php-${{ matrix.php }}
-    needs: php
+    name: wordpress-${{ matrix.wordpress }}-php-${{ matrix.php }}
+    needs: base
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         php: ["8.2", "8.3", "8.4"]
-        variant: ["bedrock", "7.0", "7.1"]
+        wordpress: ["7.0", "7.1"]
     steps:
       - uses: actions/checkout@v4
 
@@ -135,19 +232,10 @@ jobs:
       - name: Compute tags
         id: tags
         run: |
-          to_raw() { sed 's/^/type=raw,value=/'; }
           {
-            echo "bedrock<<EOF"
-            hack/ci-tags bedrock "${{ matrix.php }}" | to_raw
+            echo "tags<<EOF"
+            hack/ci-tags wordpress "${{ matrix.wordpress }}" "${{ matrix.php }}" | sed 's/^/type=raw,value=/'
             echo "EOF"
-            echo "bedrock-build<<EOF"
-            hack/ci-tags bedrock-build "${{ matrix.php }}" | to_raw
-            echo "EOF"
-            if [ "${{ matrix.variant }}" != "bedrock" ]; then
-              echo "wordpress<<EOF"
-              hack/ci-tags wordpress "${{ matrix.variant }}" "${{ matrix.php }}" | to_raw
-              echo "EOF"
-            fi
           } >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@v3
@@ -163,127 +251,55 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: php-runtime-${{ matrix.php }}
+          name: bedrock-php-${{ matrix.php }}
 
-      - name: Load php-runtime base image
-        run: docker load --input php-runtime.tar
+      - name: Load bedrock base image
+        run: docker load --input bedrock.tar
 
       - uses: docker/metadata-action@v5
-        id: meta-bedrock
+        id: meta
         with:
           images: ${{ env.IMAGE_PREFIX }}/wordpress-runtime
           flavor: latest=false
-          tags: ${{ steps.tags.outputs.bedrock }}
-
-      - uses: docker/metadata-action@v5
-        id: meta-bedrock-build
-        with:
-          images: ${{ env.IMAGE_PREFIX }}/wordpress-runtime
-          flavor: latest=false
-          tags: ${{ steps.tags.outputs.bedrock-build }}
-
-      - uses: docker/metadata-action@v5
-        id: meta-wordpress
-        if: matrix.variant != 'bedrock'
-        with:
-          images: ${{ env.IMAGE_PREFIX }}/wordpress-runtime
-          flavor: latest=false
-          tags: ${{ steps.tags.outputs.wordpress }}
-
-      - name: Build bedrock
-        uses: docker/build-push-action@v6
-        with:
-          context: wordpress
-          file: wordpress/Dockerfile-bedrock${{ env.FILE_SUFFIX }}
-          load: true
-          build-args: PHP_BASE_IMAGE=local/php-runtime:${{ matrix.php }}
-          tags: local/wordpress-runtime:bedrock
-          labels: ${{ steps.meta-bedrock.outputs.labels }}
-
-      - name: Build bedrock-build
-        if: matrix.variant == 'bedrock'
-        uses: docker/build-push-action@v6
-        with:
-          context: wordpress
-          file: wordpress/Dockerfile-bedrock-build${{ env.FILE_SUFFIX }}
-          load: true
-          build-args: BASE_IMAGE=local/wordpress-runtime:bedrock
-          tags: local/wordpress-runtime:bedrock-build
-          labels: ${{ steps.meta-bedrock-build.outputs.labels }}
-
-      - name: Build test image (bedrock)
-        if: matrix.variant == 'bedrock'
-        uses: docker/build-push-action@v6
-        with:
-          context: wordpress/test/bedrock
-          file: wordpress/test/bedrock/Dockerfile
-          load: true
-          build-args: |
-            BUILDER_IMAGE=local/wordpress-runtime:bedrock-build
-            RUNTIME_IMAGE=local/wordpress-runtime:bedrock
-          tags: local/wordpress-runtime:test
+          tags: ${{ steps.tags.outputs.tags }}
 
       - name: Build wordpress
-        if: matrix.variant != 'bedrock'
         uses: docker/build-push-action@v6
         with:
           context: wordpress
-          file: wordpress/Dockerfile-${{ matrix.variant }}${{ env.FILE_SUFFIX }}
+          file: wordpress/Dockerfile-${{ matrix.wordpress }}${{ env.FILE_SUFFIX }}
           load: true
           build-args: BASE_IMAGE=local/wordpress-runtime:bedrock
-          tags: local/wordpress-runtime:${{ matrix.variant }}
-          labels: ${{ steps.meta-wordpress.outputs.labels }}
+          tags: local/wordpress-runtime:${{ matrix.wordpress }}
+          labels: ${{ steps.meta.outputs.labels }}
 
-      - name: Build test image (classic)
-        if: matrix.variant != 'bedrock'
+      - name: Build test image
         uses: docker/build-push-action@v6
         with:
           context: wordpress/test/classic
           file: wordpress/test/classic/Dockerfile
           load: true
-          build-args: BUILDER_IMAGE=local/wordpress-runtime:${{ matrix.variant }}
+          build-args: BUILDER_IMAGE=local/wordpress-runtime:${{ matrix.wordpress }}
           tags: local/wordpress-runtime:test
 
-      - name: Container structure tests
+      - name: Test (container structure)
         run: >
           hack/container-structure-test test
           --config wordpress/test/container-structure-test.yaml
           --image local/wordpress-runtime:test
 
-      - name: End-to-end tests
+      - name: Test (end-to-end)
         env:
           TEST_IMAGE: local/wordpress-runtime:test
         run: hack/bats/bin/bats wordpress/test/e2e.bats
 
-      - name: Publish bedrock
-        if: env.PUSH == 'true' && matrix.variant == 'bedrock'
-        uses: docker/build-push-action@v6
-        with:
-          context: wordpress
-          file: wordpress/Dockerfile-bedrock${{ env.FILE_SUFFIX }}
-          push: true
-          build-args: PHP_BASE_IMAGE=local/php-runtime:${{ matrix.php }}
-          tags: ${{ steps.meta-bedrock.outputs.tags }}
-          labels: ${{ steps.meta-bedrock.outputs.labels }}
-
-      - name: Publish bedrock-build
-        if: env.PUSH == 'true' && matrix.variant == 'bedrock'
-        uses: docker/build-push-action@v6
-        with:
-          context: wordpress
-          file: wordpress/Dockerfile-bedrock-build${{ env.FILE_SUFFIX }}
-          push: true
-          build-args: BASE_IMAGE=local/wordpress-runtime:bedrock
-          tags: ${{ steps.meta-bedrock-build.outputs.tags }}
-          labels: ${{ steps.meta-bedrock-build.outputs.labels }}
-
       - name: Publish wordpress
-        if: env.PUSH == 'true' && matrix.variant != 'bedrock'
+        if: env.PUSH == 'true'
         uses: docker/build-push-action@v6
         with:
           context: wordpress
-          file: wordpress/Dockerfile-${{ matrix.variant }}${{ env.FILE_SUFFIX }}
+          file: wordpress/Dockerfile-${{ matrix.wordpress }}${{ env.FILE_SUFFIX }}
           push: true
           build-args: BASE_IMAGE=local/wordpress-runtime:bedrock
-          tags: ${{ steps.meta-wordpress.outputs.tags }}
-          labels: ${{ steps.meta-wordpress.outputs.labels }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
