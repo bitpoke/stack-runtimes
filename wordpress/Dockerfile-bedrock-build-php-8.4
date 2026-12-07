@@ -1,5 +1,5 @@
 ARG BASE_IMAGE=ghcr.io/bitpoke/stack-runtimes/wordpress-runtime:bedrock-php-8.4
-FROM ${BASE_IMAGE} as bedrock
+FROM ${BASE_IMAGE} AS bedrock
 WORKDIR /src
 # Install project dependencies as first build step for child images so that we
 # heat up composer cache

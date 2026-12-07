@@ -1,5 +1,5 @@
 ARG PHP_BASE_IMAGE=ghcr.io/bitpoke/stack-runtimes/php-runtime:8.4
-FROM ${PHP_BASE_IMAGE} as bedrock
+FROM ${PHP_BASE_IMAGE} AS bedrock
 
 ENV WP_CLI_VERSION=2.12.0
 ENV WP_CLI_CONFIG_PATH=/app/wp-cli.yml

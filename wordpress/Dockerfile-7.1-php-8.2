@@ -1,5 +1,5 @@
 ARG BASE_IMAGE=ghcr.io/bitpoke/stack-runtimes/wordpress-runtime:bedrock-php-8.2
-FROM ${BASE_IMAGE} as bedrock
+FROM ${BASE_IMAGE} AS bedrock
 ENV WORDPRESS_VERSION=7.1.5
 ENV STACK_MU_PLUGIN_VERSION=0.10.0
 ENV WP_CONTENT_DIR=${DOCUMENT_ROOT}/wp-content
