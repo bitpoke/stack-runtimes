@@ -1,4 +1,4 @@
-ARG BASE_IMAGE=ghcr.io/bitpoke/stack-runtimes/wordpress-runtime:bedrock-php-8.4
+ARG BASE_IMAGE=ghcr.io/bitpoke/wordpress-runtime:bedrock-php-8.4
 FROM ${BASE_IMAGE} AS bedrock
 ENV WORDPRESS_VERSION=7.0.9
 ENV STACK_MU_PLUGIN_VERSION=0.10.0

@@ -6,11 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
-# a newer run supersedes an older one on the same ref, except on main
-# where runs queue so that published tags are never left half-updated
+# a newer run supersedes an older one on the same ref
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -18,9 +17,12 @@ permissions:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_PREFIX: ghcr.io/${{ github.repository }}
-  # images are only published from main
-  PUSH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+  # main publishes the real images, same-repo PRs publish throwaway "-test" images tagged with the PR number.
+  # fork PRs have a read-only token, so they only build and test.
+  PUSH: ${{ github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork || github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+  PHP_IMAGE: ${{ github.event_name == 'pull_request' && 'ghcr.io/bitpoke/stack-runtimes/php-runtime-test' || 'ghcr.io/bitpoke/php-runtime' }}
+  WORDPRESS_IMAGE: ${{ github.event_name == 'pull_request' && 'ghcr.io/bitpoke/stack-runtimes/wordpress-runtime-test' || 'ghcr.io/bitpoke/wordpress-runtime' }}
+  TAG_SUFFIX: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || '' }}
   DEFAULT_PHP_SERIES: "8.3"
 
 jobs:
@@ -57,7 +59,7 @@ jobs:
       - uses: docker/metadata-action@v5
         id: meta
         with:
-          images: ${{ env.IMAGE_PREFIX }}/php-runtime
+          images: ${{ env.PHP_IMAGE }}
           flavor: latest=false
           tags: ${{ steps.tags.outputs.tags }}
 
@@ -147,14 +149,14 @@ jobs:
       - uses: docker/metadata-action@v5
         id: meta-bedrock
         with:
-          images: ${{ env.IMAGE_PREFIX }}/wordpress-runtime
+          images: ${{ env.WORDPRESS_IMAGE }}
           flavor: latest=false
           tags: ${{ steps.tags.outputs.bedrock }}
 
       - uses: docker/metadata-action@v5
         id: meta-bedrock-build
         with:
-          images: ${{ env.IMAGE_PREFIX }}/wordpress-runtime
+          images: ${{ env.WORDPRESS_IMAGE }}
           flavor: latest=false
           tags: ${{ steps.tags.outputs.bedrock-build }}
 
@@ -279,7 +281,7 @@ jobs:
       - uses: docker/metadata-action@v5
         id: meta
         with:
-          images: ${{ env.IMAGE_PREFIX }}/wordpress-runtime
+          images: ${{ env.WORDPRESS_IMAGE }}
           flavor: latest=false
           tags: ${{ steps.tags.outputs.tags }}
 
