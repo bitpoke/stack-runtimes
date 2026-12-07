@@ -2,16 +2,15 @@ name: build
 
 on:
   push:
-    branches: ["**"]
-    tags: ["**"]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
-# a newer run supersedes an older one on the same ref, except on the default branch and tags
+# a newer run supersedes an older one on the same ref, except on main
 # where runs queue so that published tags are never left half-updated
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' && github.ref_name != github.event.repository.default_branch }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -20,15 +19,13 @@ permissions:
 env:
   REGISTRY: ghcr.io
   IMAGE_PREFIX: ghcr.io/${{ github.repository }}
-  PUSH: ${{ github.event_name != 'pull_request' }}
+  # images are only published from main
+  PUSH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
   DEFAULT_PHP_SERIES: "8.3"
 
 jobs:
-  # php-runtime -> wordpress-runtime:bedrock (+ bedrock-build) for each PHP series
-  base:
-    name: base-php-${{ matrix.php }}
-    # PRs from this repository are already built by the push event on their branch
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
+  php:
+    name: php-runtime-${{ matrix.php }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -37,31 +34,90 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # tags and the default branch publish unsuffixed tags, any other branch gets a -<branch> suffix
-      - name: Compute tag suffix and Dockerfile suffix
+      - name: Compute tags
+        id: tags
         run: |
-          ref="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
-          suffix=""
-          if [ "$GITHUB_REF_TYPE" != "tag" ] && [ "$ref" != "${{ github.event.repository.default_branch }}" ]; then
-            suffix="$(echo "$ref" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9._-]/-/g')"
-          fi
+          {
+            echo "tags<<EOF"
+            hack/ci-tags php "${{ matrix.php }}" | sed 's/^/type=raw,value=/'
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+        with:
+          driver: docker
+
+      - uses: docker/login-action@v3
+        if: env.PUSH == 'true'
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ${{ env.IMAGE_PREFIX }}/php-runtime
+          flavor: latest=false
+          tags: ${{ steps.tags.outputs.tags }}
+
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: php
+          file: php/Dockerfile-${{ matrix.php }}
+          pull: true
+          load: true
+          tags: local/php-runtime:${{ matrix.php }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+      - name: Test
+        run: >
+          hack/container-structure-test test
+          --config php/test/container-structure-test.yaml
+          --image local/php-runtime:${{ matrix.php }}
+
+      - name: Publish
+        if: env.PUSH == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: php
+          file: php/Dockerfile-${{ matrix.php }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+      # hand the image over to the bedrock job (works for PRs too, where nothing is pushed)
+      - name: Export image
+        run: docker save --output php-runtime.tar local/php-runtime:${{ matrix.php }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: php-runtime-${{ matrix.php }}
+          path: php-runtime.tar
+          retention-days: 1
+
+  bedrock:
+    name: bedrock-php-${{ matrix.php }}
+    needs: php
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.2", "8.3", "8.4"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compute Dockerfile suffix and tags
+        id: tags
+        run: |
           file_suffix=""
           if [ "${{ matrix.php }}" != "$DEFAULT_PHP_SERIES" ]; then
             file_suffix="-php-${{ matrix.php }}"
           fi
-          {
-            echo "TAG_SUFFIX=${suffix}"
-            echo "FILE_SUFFIX=${file_suffix}"
-          } >> "$GITHUB_ENV"
-
-      - name: Compute tags
-        id: tags
-        run: |
+          echo "FILE_SUFFIX=${file_suffix}" >> "$GITHUB_ENV"
           to_raw() { sed 's/^/type=raw,value=/'; }
           {
-            echo "php<<EOF"
-            hack/ci-tags php "${{ matrix.php }}" | to_raw
-            echo "EOF"
             echo "bedrock<<EOF"
             hack/ci-tags bedrock "${{ matrix.php }}" | to_raw
             echo "EOF"
@@ -81,12 +137,12 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: docker/metadata-action@v5
-        id: meta-php
+      - uses: actions/download-artifact@v4
         with:
-          images: ${{ env.IMAGE_PREFIX }}/php-runtime
-          flavor: latest=false
-          tags: ${{ steps.tags.outputs.php }}
+          name: php-runtime-${{ matrix.php }}
+
+      - name: Load php-runtime base image
+        run: docker load --input php-runtime.tar
 
       - uses: docker/metadata-action@v5
         id: meta-bedrock
@@ -102,34 +158,6 @@ jobs:
           flavor: latest=false
           tags: ${{ steps.tags.outputs.bedrock-build }}
 
-      # php-runtime
-      - name: Build php-runtime
-        uses: docker/build-push-action@v6
-        with:
-          context: php
-          file: php/Dockerfile-${{ matrix.php }}
-          pull: true
-          load: true
-          tags: local/php-runtime:${{ matrix.php }}
-          labels: ${{ steps.meta-php.outputs.labels }}
-
-      - name: Test php-runtime
-        run: >
-          hack/container-structure-test test
-          --config php/test/container-structure-test.yaml
-          --image local/php-runtime:${{ matrix.php }}
-
-      - name: Publish php-runtime
-        if: env.PUSH == 'true'
-        uses: docker/build-push-action@v6
-        with:
-          context: php
-          file: php/Dockerfile-${{ matrix.php }}
-          push: true
-          tags: ${{ steps.meta-php.outputs.tags }}
-          labels: ${{ steps.meta-php.outputs.labels }}
-
-      # bedrock, on top of the php-runtime built above
       - name: Build bedrock
         uses: docker/build-push-action@v6
         with:
@@ -150,7 +178,7 @@ jobs:
           tags: local/wordpress-runtime:bedrock-build
           labels: ${{ steps.meta-bedrock-build.outputs.labels }}
 
-      - name: Build bedrock test image
+      - name: Build test image
         uses: docker/build-push-action@v6
         with:
           context: wordpress/test/bedrock
@@ -161,13 +189,13 @@ jobs:
             RUNTIME_IMAGE=local/wordpress-runtime:bedrock
           tags: local/wordpress-runtime:test
 
-      - name: Test bedrock (container structure)
+      - name: Test (container structure)
         run: >
           hack/container-structure-test test
           --config wordpress/test/container-structure-test.yaml
           --image local/wordpress-runtime:test
 
-      - name: Test bedrock (end-to-end)
+      - name: Test (end-to-end)
         env:
           TEST_IMAGE: local/wordpress-runtime:test
         run: hack/bats/bin/bats wordpress/test/e2e.bats
@@ -194,7 +222,6 @@ jobs:
           tags: ${{ steps.meta-bedrock-build.outputs.tags }}
           labels: ${{ steps.meta-bedrock-build.outputs.labels }}
 
-      # hand the bedrock image over to the wordpress jobs (works for PRs too, where nothing is pushed)
       - name: Export bedrock image
         run: docker save --output bedrock.tar local/wordpress-runtime:bedrock
 
@@ -207,8 +234,7 @@ jobs:
   # wordpress-runtime:<version> on top of the bedrock image of the same PHP series
   wordpress:
     name: wordpress-${{ matrix.wordpress }}-php-${{ matrix.php }}
-    needs: base
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
+    needs: bedrock
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -218,25 +244,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Compute tag suffix and Dockerfile suffix
+      - name: Compute Dockerfile suffix and tags
+        id: tags
         run: |
-          ref="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
-          suffix=""
-          if [ "$GITHUB_REF_TYPE" != "tag" ] && [ "$ref" != "${{ github.event.repository.default_branch }}" ]; then
-            suffix="$(echo "$ref" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9._-]/-/g')"
-          fi
           file_suffix=""
           if [ "${{ matrix.php }}" != "$DEFAULT_PHP_SERIES" ]; then
             file_suffix="-php-${{ matrix.php }}"
           fi
-          {
-            echo "TAG_SUFFIX=${suffix}"
-            echo "FILE_SUFFIX=${file_suffix}"
-          } >> "$GITHUB_ENV"
-
-      - name: Compute tags
-        id: tags
-        run: |
+          echo "FILE_SUFFIX=${file_suffix}" >> "$GITHUB_ENV"
           {
             echo "tags<<EOF"
             hack/ci-tags wordpress "${{ matrix.wordpress }}" "${{ matrix.php }}" | sed 's/^/type=raw,value=/'
