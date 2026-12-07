@@ -1,5 +1,5 @@
 ARG PHP_VERSION=8.2.36
-FROM php:${PHP_VERSION}-fpm-bookworm as php
+FROM php:${PHP_VERSION}-fpm-bookworm AS php
 # build-time only (not persisted in the image); silences shtool warnings during extension builds
 ARG TERM=xterm
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
