@@ -7,9 +7,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# a newer run supersedes an older one on the same ref, except on the default branch and tags
+# where runs queue so that published tags are never left half-updated
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' && github.ref_name != github.event.repository.default_branch }}
 
 permissions:
   contents: read
@@ -25,6 +27,8 @@ jobs:
   # php-runtime -> wordpress-runtime:bedrock (+ bedrock-build) for each PHP series
   base:
     name: base-php-${{ matrix.php }}
+    # PRs from this repository are already built by the push event on their branch
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -204,6 +208,7 @@ jobs:
   wordpress:
     name: wordpress-${{ matrix.wordpress }}-php-${{ matrix.php }}
     needs: base
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
