@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+
+# Prints the image tags (one per line) to publish for a given runtime.
+#
+# Usage:
+#   ci-tags php PHP_SERIES
+#   ci-tags bedrock PHP_SERIES
+#   ci-tags bedrock-build PHP_SERIES
+#   ci-tags wordpress WORDPRESS_SERIES PHP_SERIES
+#
+# Environment:
+#   TAG_SUFFIX  optional, appended to every tag as "-${TAG_SUFFIX}"
+#   DEFAULT_PHP_SERIES  PHP series that gets the unqualified tags (default: 8.3)
+
+set -o errexit
+set -o pipefail
+set -o nounset
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+kind="${1:?kind is required}"
+suffix="${TAG_SUFFIX:+-${TAG_SUFFIX}}"
+default_php="${DEFAULT_PHP_SERIES:-8.3}"
+
+php_series="${!#}"
+php_version="$(sed -n 's/^ARG PHP_VERSION=//p' "${root}/php/Dockerfile-${php_series}")"
+if [ -z "${php_version}" ]; then
+    echo "cannot determine PHP version for series ${php_series}" >&2
+    exit 1
+fi
+
+emit() {
+    for tag in "$@"; do
+        echo "${tag}${suffix}"
+    done
+}
+
+case "${kind}" in
+    php)
+        emit "${php_series}" "${php_version}"
+        ;;
+    bedrock | bedrock-build)
+        if [ "${php_series}" = "${default_php}" ]; then
+            emit "${kind}"
+        fi
+        emit "${kind}-php-${php_series}" "${kind}-php-${php_version}"
+        ;;
+    wordpress)
+        wp_series="${2:?wordpress series is required}"
+        dockerfile="${root}/wordpress/Dockerfile-${wp_series}"
+        if [ "${php_series}" != "${default_php}" ]; then
+            dockerfile="${dockerfile}-php-${php_series}"
+        fi
+        wp_version="$(sed -n 's/^ENV WORDPRESS_VERSION=//p' "${dockerfile}")"
+        if [ -z "${wp_version}" ]; then
+            echo "cannot determine WordPress version from ${dockerfile}" >&2
+            exit 1
+        fi
+        if [ "${php_series}" = "${default_php}" ]; then
+            emit "${wp_series}" "${wp_version}"
+        else
+            emit "${wp_series}-php-${php_series}"
+        fi
+        emit "${wp_version}-php-${php_series}"
+        ;;
+    *)
+        echo "unknown kind: ${kind}" >&2
+        exit 1
+        ;;
+esac
