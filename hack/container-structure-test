@@ -23,8 +23,15 @@ PROJECT_ROOT=$(dirname "${BASH_SOURCE}")/..
 # Install tools we need, but only from vendor/...
 cd ${PROJECT_ROOT}
 
+# When talking to the local daemon, expose its socket to the test container
+docker_socket_args=()
+if [ -z "${DOCKER_HOST:-}" ] && [ -S /var/run/docker.sock ]; then
+    docker_socket_args=(-v /var/run/docker.sock:/var/run/docker.sock)
+fi
+
 exec docker run --rm -w /workspace \
     -e DOCKER_HOST \
+    "${docker_socket_args[@]}" \
     -v $(pwd):/workspace \
     gcr.io/gcp-runtimes/container-structure-test:v1.8.0 \
     "$@"
