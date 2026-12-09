@@ -65,3 +65,17 @@ teardown() {
     [ "$http_status_code" -eq 302 ]
     [ "$http_redirect_url" == "http://${TEST_HOSTNAME}:${TEST_PORT}/wp/wp-admin/" ]
 }
+
+@test "media proxy only allows read requests" {
+    docker-compose exec -T wordpress dockerize -wait "tcp://localhost:${TEST_PORT}" -timeout 30s
+    local media_path
+    media_path="$(docker-compose exec -T wordpress printenv STACK_MEDIA_PATH | tr -d '\r')"
+    [ -n "$media_path" ]
+    local url="http://${TEST_HOSTNAME}:${TEST_PORT}${media_path}/e2e-test.txt"
+    for method in PUT DELETE POST; do
+        echo ">>> Request: ${method} ${url}"
+        http_status_code="$(curl -s -o /dev/null -w "%{http_code}" -X "$method" --data "test" "$url")"
+        echo ">>> Response Code: ${http_status_code}"
+        [ "$http_status_code" -eq 404 ]
+    done
+}
