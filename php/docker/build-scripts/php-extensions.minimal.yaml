@@ -51,15 +51,6 @@
 # PECL extensions
 #
 
-# Install mcrypt for backward compatibility
-- name: mcrypt
-  phpMaxVersion: 8.2
-  version: 1.0.9
-  type: pecl
-  build:
-    depends:
-      - "libmcrypt-dev"
-
 # install apcu before serializers so that they detect and enable support for it
 - name: apcu
   type: pecl

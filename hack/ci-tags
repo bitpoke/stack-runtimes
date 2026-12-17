@@ -10,7 +10,7 @@
 #
 # Environment:
 #   TAG_SUFFIX  optional, appended to every tag as "-${TAG_SUFFIX}"
-#   DEFAULT_PHP_SERIES  PHP series that gets the unqualified tags (default: 8.3)
+#   DEFAULT_PHP_SERIES  PHP series that gets the unqualified tags (default: 8.5)
 
 set -o errexit
 set -o pipefail
@@ -19,7 +19,7 @@ set -o nounset
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 kind="${1:?kind is required}"
 suffix="${TAG_SUFFIX:+-${TAG_SUFFIX}}"
-default_php="${DEFAULT_PHP_SERIES:-8.3}"
+default_php="${DEFAULT_PHP_SERIES:-8.5}"
 
 php_series="${!#}"
 php_version="$(sed -n 's/^ARG PHP_VERSION=//p' "${root}/php/Dockerfile-${php_series}")"
