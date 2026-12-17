@@ -59,8 +59,15 @@
 
 # install serializers to make them available for the rest of the extensions
 - name: igbinary
+  phpMaxVersion: 8.5
   type: pecl
   version: 3.2.16
+
+# the first igbinary release with PHP 8.5 support
+- name: igbinary
+  phpMinVersion: 8.5
+  type: pecl
+  version: 3.2.17RC1
 
 - name: imap
   phpMinVersion: 8.4
