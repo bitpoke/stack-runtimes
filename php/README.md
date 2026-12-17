@@ -61,6 +61,7 @@ PHP docker images with batteries included for running WordPress
 * `STACK_WEBROOT_OVERLAY_DIR` - a directory inside `DOCUMENT_ROOT` whose static files are served
   from `/`. Files in `DOCUMENT_ROOT` take priority, direct requests to the directory return 404 and
   `.php` files in it are never executed. Directory indexes (`index.html`, `index.htm`) are served.
+  Requests under `/.well-known/` are also served from the overlay; other dot paths are not.
   Disabled by default; the WordPress images set it to `$WP_CONTENT_DIR/webroot`
 * `STACK_METRICS_ENABLED` (default to `true`)
 * `STACK_METRICS_PORT` (default to `9145`)

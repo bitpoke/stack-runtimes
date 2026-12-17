@@ -140,3 +140,18 @@ body() {
         ! body "$base$path" | grep -q "<?php"
     done
 }
+
+@test "webroot overlay serves .well-known but no other dot paths" {
+    setup-overlay
+    overlay-exec "mkdir -p '$OVERLAY_DIR/.well-known' && echo overlay-wk > '$OVERLAY_DIR/.well-known/e2e.txt' && echo hidden > '$OVERLAY_DIR/.hidden.txt'"
+    overlay-exec "echo '<?php echo \"executed\";' > '$OVERLAY_DIR/.well-known/e2e.php'"
+    local base="http://${TEST_HOSTNAME}:${TEST_PORT}"
+    request "$base/.well-known/e2e.txt"
+    [ "$http_status_code" -eq 200 ]
+    [ "$(body "$base/.well-known/e2e.txt")" = "overlay-wk" ]
+    request "$base/.hidden.txt"
+    [ "$http_status_code" -eq 403 ]
+    request "$base$OVERLAY_URI/.well-known/e2e.txt"
+    [ "$http_status_code" -eq 404 ]
+    ! body "$base/.well-known/e2e.php" | grep -qE "executed|<\?php"
+}
