@@ -98,8 +98,19 @@
   version: 3.2.0
 
 - name: memcache
+  phpMaxVersion: 8.5
   type: pecl
   version: 8.2
+  build:
+    depends:
+      - "zlib1g-dev"
+
+# the PECL release is deprecated; 8.6 is the first release with PHP 8.5 support
+- name: memcache
+  phpMinVersion: 8.5
+  type: pecl
+  version: 8.6
+  src: https://github.com/websupport-sk/pecl-memcache/archive/refs/tags/8.6.tar.gz
   build:
     depends:
       - "zlib1g-dev"
