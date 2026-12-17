@@ -10,7 +10,7 @@
 #
 # Environment:
 #   TAG_SUFFIX  optional, appended to every tag as "-${TAG_SUFFIX}"
-#   DEFAULT_PHP_SERIES  PHP series that gets the unqualified tags (default: 8.3)
+#   DEFAULT_PHP_SERIES  PHP series that gets the unqualified tags (default: 8.5)
 
 set -o errexit
 set -o pipefail
@@ -19,7 +19,7 @@ set -o nounset
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 kind="${1:?kind is required}"
 suffix="${TAG_SUFFIX:+-${TAG_SUFFIX}}"
-default_php="${DEFAULT_PHP_SERIES:-8.3}"
+default_php="${DEFAULT_PHP_SERIES:-8.5}"
 
 php_series="${!#}"
 php_version="$(sed -n 's/^ARG PHP_VERSION=//p' "${root}/php/Dockerfile-${php_series}")"
@@ -55,12 +55,22 @@ case "${kind}" in
             echo "cannot determine WordPress version from ${dockerfile}" >&2
             exit 1
         fi
-        if [ "${php_series}" = "${default_php}" ]; then
-            emit "${wp_series}" "${wp_version}"
+        # the unqualified tags may point to a different PHP series than the default
+        tag_default_php="${default_php}"
+        case "${wp_series}" in
+            7.1) tag_default_php="8.3" ;;
+        esac
+        if [ "${php_series}" = "${tag_default_php}" ]; then
+            emit "${wp_series}"
+            if [ "${wp_version}" != "${wp_series}" ]; then
+                emit "${wp_version}"
+            fi
         else
             emit "${wp_series}-php-${php_series}"
         fi
-        emit "${wp_version}-php-${php_series}"
+        if [ "${wp_version}" != "${wp_series}" ] || [ "${php_series}" = "${tag_default_php}" ]; then
+            emit "${wp_version}-php-${php_series}"
+        fi
         ;;
     *)
         echo "unknown kind: ${kind}" >&2
