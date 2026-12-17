@@ -55,12 +55,22 @@ case "${kind}" in
             echo "cannot determine WordPress version from ${dockerfile}" >&2
             exit 1
         fi
-        if [ "${php_series}" = "${default_php}" ]; then
-            emit "${wp_series}" "${wp_version}"
+        # the unqualified tags may point to a different PHP series than the default
+        tag_default_php="${default_php}"
+        case "${wp_series}" in
+            7.1) tag_default_php="8.3" ;;
+        esac
+        if [ "${php_series}" = "${tag_default_php}" ]; then
+            emit "${wp_series}"
+            if [ "${wp_version}" != "${wp_series}" ]; then
+                emit "${wp_version}"
+            fi
         else
             emit "${wp_series}-php-${php_series}"
         fi
-        emit "${wp_version}-php-${php_series}"
+        if [ "${wp_version}" != "${wp_series}" ] || [ "${php_series}" = "${tag_default_php}" ]; then
+            emit "${wp_version}-php-${php_series}"
+        fi
         ;;
     *)
         echo "unknown kind: ${kind}" >&2
