@@ -5,6 +5,7 @@ ENV WP_CLI_VERSION=2.12.0
 ENV WP_CLI_CONFIG_PATH=/app/wp-cli.yml
 ENV DOCUMENT_ROOT=/app/web
 ENV WP_CONTENT_DIR=${DOCUMENT_ROOT}/app
+ENV STACK_WEBROOT_OVERLAY_DIR=${WP_CONTENT_DIR}/webroot
 ENV STACK_MEDIA_PATH=/app/uploads
 USER root
 COPY docker/build-scripts /usr/local/docker/build-scripts/

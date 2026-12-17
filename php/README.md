@@ -58,6 +58,10 @@ PHP docker images with batteries included for running WordPress
 * `STACK_MEDIA_BUCKET` - if set serves the `STACK_MEDIA_PATH` from this media bucket
   (eg. gs://my-google-cloud-storage-bucket/prefix or s3://my-aws-s3-bucket)
 * `STACK_MEDIA_PATH` (default to `/media`)
+* `STACK_WEBROOT_OVERLAY_DIR` - a directory inside `DOCUMENT_ROOT` whose static files are served
+  from `/`. Files in `DOCUMENT_ROOT` take priority, direct requests to the directory return 404 and
+  `.php` files in it are never executed. Directory indexes (`index.html`, `index.htm`) are served.
+  Disabled by default; the WordPress images set it to `$WP_CONTENT_DIR/webroot`
 * `STACK_METRICS_ENABLED` (default to `true`)
 * `STACK_METRICS_PORT` (default to `9145`)
 * `STACK_METRICS_PHP_PATH` (default to `/metrics/php-fpm`)

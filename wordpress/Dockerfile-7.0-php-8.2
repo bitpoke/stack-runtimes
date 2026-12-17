@@ -3,6 +3,7 @@ FROM ${BASE_IMAGE} AS bedrock
 ENV WORDPRESS_VERSION=7.0.9
 ENV STACK_MU_PLUGIN_VERSION=0.10.0
 ENV WP_CONTENT_DIR=${DOCUMENT_ROOT}/wp-content
+ENV STACK_WEBROOT_OVERLAY_DIR=${WP_CONTENT_DIR}/webroot
 ENV STACK_MEDIA_PATH=/wp-content/uploads
 RUN set -ex \
     && wp core download --skip-content --path=web/wp --version=${WORDPRESS_VERSION} \
