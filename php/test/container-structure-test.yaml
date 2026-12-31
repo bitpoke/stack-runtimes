@@ -28,7 +28,7 @@ commandTests:
 
   - name: check dockerize version
     command: "/bin/sh"
-    args: ["-c", "test \"$(dockerize -version)\" = \"v${DOCKERIZE_VERSION}\""]
+    args: ["-c", "dockerize -version | grep -qx \"v${DOCKERIZE_VERSION}\""]
     exitCode: 0
 
   - name: validate default openresty config
