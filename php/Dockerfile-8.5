@@ -1,5 +1,5 @@
 ARG PHP_VERSION=8.5.14
-FROM php:${PHP_VERSION}-fpm-bookworm AS php
+FROM php:${PHP_VERSION}-fpm-trixie AS php
 # build-time only (not persisted in the image); silences shtool warnings during extension builds
 ARG TERM=xterm
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -26,11 +26,11 @@ ENV COMPOSER_NO_INTERACTION=1
 RUN set -ex \
     && apt-get update \
     && apt-get install --no-install-recommends -y gnupg \
-    && curl -s https://openresty.org/package/pubkey.gpg | apt-key add - \
-    && echo "deb http://openresty.org/package/debian buster openresty" > /etc/apt/sources.list.d/openresty.list \
+    && curl -fsS https://openresty.org/package/pubkey.gpg | gpg --dearmor -o /usr/share/keyrings/openresty.gpg \
+    && echo "deb [signed-by=/usr/share/keyrings/openresty.gpg] http://openresty.org/package/debian trixie openresty" > /etc/apt/sources.list.d/openresty.list \
     && apt-get update \
     && apt-get install --no-install-recommends -y \
-        msmtp netbase unzip openresty=1.27* openresty-debug=1.27* libyaml-0-2 libyaml-dev \
+        msmtp netbase unzip openresty=1.31* openresty-debug=1.31* libyaml-0-2 libyaml-dev \
         less git openssh-client procps libmagickwand-dev \
     # we need yaml support for installing extensions
     && pecl install yaml \
