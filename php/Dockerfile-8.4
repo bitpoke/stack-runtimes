@@ -1,5 +1,18 @@
 ARG PHP_VERSION=8.4.29
-FROM php:${PHP_VERSION}-fpm-bookworm AS php
+ARG GO_VERSION=1.27.5
+ARG SUPERVISORD_VERSION=0.7.7
+ARG SUPERVISORD_COMMIT=6fd3c4c35cd977b298cfc739ea941050821c8e10
+
+FROM golang:${GO_VERSION}-trixie AS supervisord
+ARG SUPERVISORD_VERSION
+ARG SUPERVISORD_COMMIT
+RUN set -ex \
+    && git clone --depth 1 --branch "v${SUPERVISORD_VERSION}" https://github.com/ochinchina/supervisord /src \
+    && test "$(git -C /src rev-parse HEAD)" = "${SUPERVISORD_COMMIT}" \
+    && cd /src \
+    && CGO_ENABLED=0 go build -trimpath -tags release -ldflags "-s -w -X main.commit=${SUPERVISORD_COMMIT}" -o /out/supervisord .
+
+FROM php:${PHP_VERSION}-fpm-trixie AS php
 # build-time only (not persisted in the image); silences shtool warnings during extension builds
 ARG TERM=xterm
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -9,8 +22,9 @@ ENV PORT=8080
 ENV DOCUMENT_ROOT=/app/html
 
 ENV COMPOSER_VERSION=2.8.12
-ENV SUPERVISORD_VERSION=0.6.3
-ENV DOCKERIZE_VERSION=2.2.0
+ENV DOCKERIZE_VERSION=3.0.2
+ARG SUPERVISORD_VERSION
+ENV SUPERVISORD_VERSION=${SUPERVISORD_VERSION}
 # keep wp-cli happy
 ENV PAGER=cat
 
@@ -25,12 +39,14 @@ ENV COMPOSER_NO_INTERACTION=1
 # install openresty and minimal requirements
 RUN set -ex \
     && apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+        -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
     && apt-get install --no-install-recommends -y gnupg \
-    && curl -s https://openresty.org/package/pubkey.gpg | apt-key add - \
-    && echo "deb http://openresty.org/package/debian buster openresty" > /etc/apt/sources.list.d/openresty.list \
+    && curl -fsS https://openresty.org/package/pubkey2.gpg | gpg --dearmor -o /usr/share/keyrings/openresty.gpg \
+    && echo "deb [signed-by=/usr/share/keyrings/openresty.gpg] http://openresty.org/package/debian trixie openresty" > /etc/apt/sources.list.d/openresty.list \
     && apt-get update \
     && apt-get install --no-install-recommends -y \
-        msmtp netbase unzip openresty=1.27* openresty-debug=1.27* libyaml-0-2 libyaml-dev \
+        msmtp netbase unzip openresty=1.31* openresty-debug=1.31* libyaml-0-2 libyaml-dev \
         less git openssh-client procps libmagickwand-dev \
     # we need yaml support for installing extensions
     && pecl install yaml \
@@ -39,6 +55,7 @@ RUN set -ex \
     && rm -rf /var/lib/apt/lists/*
 
 COPY docker/build-scripts /usr/local/docker/build-scripts/
+COPY --from=supervisord /out/supervisord /usr/local/bin/supervisord
 
 RUN set -ex \
     && apt-get update \
@@ -47,7 +64,6 @@ RUN set -ex \
     && chmod 777 ${COMPOSER_HOME} ${COMPOSER_CACHE_DIR} \
     && /usr/local/docker/build-scripts/install-composer \
     && /usr/local/docker/build-scripts/install-dockerize \
-    && /usr/local/docker/build-scripts/install-supervisord \
     && /usr/local/docker/build-scripts/install-php-extensions /usr/local/docker/build-scripts/php-extensions.minimal.yaml \
     && rm -rf /var/lib/apt/lists/* /tmp/pear/* ${COMPOSER_CACHE_DIR:?}/*
 

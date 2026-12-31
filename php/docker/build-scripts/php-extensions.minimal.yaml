@@ -11,17 +11,7 @@
       - libjpeg62-turbo-dev
       - libpng-dev
       - libwebp-dev
-      - libfreetype6-dev
-- name: imap
-  phpMaxVersion: 8.3
-  build:
-    depends:
-      - "libc-client-dev"
-      - "libkrb5-dev"
-      - "libssl-dev"
-    args:
-      - "--with-kerberos"
-      - "--with-imap-ssl"
+      - libfreetype-dev
 - name: intl
   build:
     depends:
@@ -40,7 +30,7 @@
 - name: xsl
   build:
     depends:
-      - "libxslt-dev"
+      - "libxslt1-dev"
 - name: zip
   build:
     depends:
@@ -68,19 +58,6 @@
   phpMinVersion: 8.5
   type: pecl
   version: 3.2.17RC1
-
-- name: imap
-  phpMinVersion: 8.4
-  type: pecl
-  version: 1.0.3
-  build:
-    depends:
-      - "libc-client-dev"
-      - "libkrb5-dev"
-      - "libssl-dev"
-    args:
-      - "--with-kerberos"
-      - "--with-imap-ssl"
 
 - name: msgpack
   type: pecl

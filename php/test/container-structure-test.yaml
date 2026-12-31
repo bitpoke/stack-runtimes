@@ -16,6 +16,21 @@ commandTests:
     args: ["openresty"]
     expectedOutput: ["/usr/bin/openresty\n"]
 
+  - name: check supervisord version
+    command: "/bin/sh"
+    args: ["-c", "supervisord version | grep -qx \"Version: v${SUPERVISORD_VERSION}\""]
+    exitCode: 0
+
+  - name: check supervisord is a static binary
+    command: "/bin/sh"
+    args: ["-c", "ldd /usr/local/bin/supervisord 2>&1 | grep -q 'not a dynamic executable'"]
+    exitCode: 0
+
+  - name: check dockerize version
+    command: "/bin/sh"
+    args: ["-c", "dockerize -version | grep -qx \"v${DOCKERIZE_VERSION}\""]
+    exitCode: 0
+
   - name: validate default openresty config
     setup:
       - ["/usr/local/docker/bin/docker-entrypoint", "/bin/true"]
