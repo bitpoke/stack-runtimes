@@ -1,4 +1,17 @@
 ARG PHP_VERSION=8.4.29
+ARG GO_VERSION=1.27.5
+ARG SUPERVISORD_VERSION=0.7.7
+ARG SUPERVISORD_COMMIT=6fd3c4c35cd977b298cfc739ea941050821c8e10
+
+FROM golang:${GO_VERSION}-trixie AS supervisord
+ARG SUPERVISORD_VERSION
+ARG SUPERVISORD_COMMIT
+RUN set -ex \
+    && git clone --depth 1 --branch "v${SUPERVISORD_VERSION}" https://github.com/ochinchina/supervisord /src \
+    && test "$(git -C /src rev-parse HEAD)" = "${SUPERVISORD_COMMIT}" \
+    && cd /src \
+    && CGO_ENABLED=0 go build -trimpath -tags release -ldflags "-s -w -X main.commit=${SUPERVISORD_COMMIT}" -o /out/supervisord .
+
 FROM php:${PHP_VERSION}-fpm-trixie AS php
 # build-time only (not persisted in the image); silences shtool warnings during extension builds
 ARG TERM=xterm
@@ -9,8 +22,9 @@ ENV PORT=8080
 ENV DOCUMENT_ROOT=/app/html
 
 ENV COMPOSER_VERSION=2.8.12
-ENV SUPERVISORD_VERSION=0.6.3
-ENV DOCKERIZE_VERSION=2.2.0
+ENV DOCKERIZE_VERSION=3.0.2
+ARG SUPERVISORD_VERSION
+ENV SUPERVISORD_VERSION=${SUPERVISORD_VERSION}
 # keep wp-cli happy
 ENV PAGER=cat
 
@@ -39,6 +53,7 @@ RUN set -ex \
     && rm -rf /var/lib/apt/lists/*
 
 COPY docker/build-scripts /usr/local/docker/build-scripts/
+COPY --from=supervisord /out/supervisord /usr/local/bin/supervisord
 
 RUN set -ex \
     && apt-get update \
@@ -47,7 +62,6 @@ RUN set -ex \
     && chmod 777 ${COMPOSER_HOME} ${COMPOSER_CACHE_DIR} \
     && /usr/local/docker/build-scripts/install-composer \
     && /usr/local/docker/build-scripts/install-dockerize \
-    && /usr/local/docker/build-scripts/install-supervisord \
     && /usr/local/docker/build-scripts/install-php-extensions /usr/local/docker/build-scripts/php-extensions.minimal.yaml \
     && rm -rf /var/lib/apt/lists/* /tmp/pear/* ${COMPOSER_CACHE_DIR:?}/*
 

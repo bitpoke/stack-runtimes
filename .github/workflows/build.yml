@@ -92,6 +92,11 @@ jobs:
           --config php/test/container-structure-test.yaml
           --image local/php-runtime:${{ matrix.php }}
 
+      - name: Test (end-to-end)
+        env:
+          TEST_IMAGE: local/php-runtime:${{ matrix.php }}
+        run: hack/bats/bin/bats php/test/e2e.bats
+
       - name: Publish
         if: env.PUSH == 'true'
         uses: docker/build-push-action@v6

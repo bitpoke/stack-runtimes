@@ -13,7 +13,7 @@ RELEASE_URL="https://github.com/bitpoke/dockerize/releases/download/v${DOCKERIZE
 ARCHIVE_FILE="dockerize-linux-amd64-v${DOCKERIZE_VERSION}.tar.gz"
 
 set -x
-curl -sL "${RELEASE_URL}/${ARCHIVE_FILE}" -o "${TMP}/${ARCHIVE_FILE}"
+curl -fsSL "${RELEASE_URL}/${ARCHIVE_FILE}" -o "${TMP}/${ARCHIVE_FILE}"
 tar -C "${TMP}" -xzvf "${TMP}/${ARCHIVE_FILE}"
 chmod +x "${TMP}/dockerize"
 mv "${TMP}/dockerize" /usr/local/bin/dockerize
