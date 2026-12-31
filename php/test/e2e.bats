@@ -67,8 +67,8 @@ statuses() {
     run statuses
     echo "$output"
     [ "$status" -eq 0 ]
-    echo "$output" | grep -E "nginx +RUNNING"
-    echo "$output" | grep -E "php-fpm +RUNNING"
+    echo "$output" | grep -Ei "nginx +running"
+    echo "$output" | grep -Ei "php-fpm +running"
 }
 
 @test "supervisord restarts a program that exits" {
@@ -94,7 +94,7 @@ EOF
     wait_for docker exec "$CONTAINER" test -f /tmp/marker
     run statuses
     echo "$output"
-    echo "$output" | grep -E "marker +RUNNING"
+    echo "$output" | grep -Ei "marker +running"
 }
 
 @test "supervisord stops nginx before php-fpm on SIGTERM" {
